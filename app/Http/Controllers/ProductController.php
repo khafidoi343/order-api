@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreProductRequest;
 use App\Http\Requests\UpdateProductRequest;
+use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,26 +21,29 @@ class ProductController extends Controller
 
         $products = $query->paginate(15);
 
-        return response()->json($products);
+        return response()->json(ProductResource::collection($products)->response()->getData(true));
     }
 
     public function store(StoreProductRequest $request): JsonResponse
     {
+        // The validated data is automatically available via $request->validated()
         $product = Product::create($request->validated());
 
-        return response()->json($product, 201);
+        return (new ProductResource($product))
+            ->response()
+            ->setStatusCode(201);
     }
 
     public function show(Product $product): JsonResponse
     {
-        return response()->json($product);
+        return (new ProductResource($product))->response();
     }
 
     public function update(UpdateProductRequest $request, Product $product): JsonResponse
     {
         $product->update($request->validated());
 
-        return response()->json($product);
+        return (new ProductResource($product))->response();
     }
 
     public function destroy(Product $product): JsonResponse
