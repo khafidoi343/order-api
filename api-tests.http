@@ -1,0 +1,167 @@
+### === VARIABLES ===
+@baseUrl = http://localhost:8000/api
+@token = {{login.response.body.token}}
+
+### ================================
+### AUTH
+### ================================
+
+### Register a new user
+POST {{baseUrl}}/register
+Content-Type: application/json
+
+{
+    "name": "Test User",
+    "email": "test@example.com",
+    "password": "password123"
+}
+
+### Login as admin
+# @name login
+POST {{baseUrl}}/login
+Content-Type: application/json
+
+{
+    "email": "admin@example.com",
+    "password": "password"
+}
+
+### Login as user1
+# @name login
+POST {{baseUrl}}/login
+Content-Type: application/json
+
+{
+    "email": "user1@example.com",
+    "password": "password"
+}
+
+### Login as user2
+# @name login
+POST {{baseUrl}}/login
+Content-Type: application/json
+
+{
+    "email": "user2@example.com",
+    "password": "password"
+}
+
+### Logout
+POST {{baseUrl}}/logout
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### ================================
+### PRODUCTS
+### ================================
+
+### List all products (paginated)
+GET {{baseUrl}}/products
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### List active products only
+GET {{baseUrl}}/products?is_active=1
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### List inactive products only
+GET {{baseUrl}}/products?is_active=0
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Create a product
+POST {{baseUrl}}/products
+Authorization: Bearer {{token}}
+Accept: application/json
+Content-Type: application/json
+
+{
+    "name": "Wireless Mouse",
+    "sku": "MOU-001",
+    "price": 29.99,
+    "stock": 100
+}
+
+### Create a product (duplicate SKU — should fail 422)
+POST {{baseUrl}}/products
+Authorization: Bearer {{token}}
+Accept: application/json
+Content-Type: application/json
+
+{
+    "name": "Duplicate",
+    "sku": "MOU-001",
+    "price": 10,
+    "stock": 5
+}
+
+### Show a product
+GET {{baseUrl}}/products/1
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Update a product
+PUT {{baseUrl}}/products/1
+Authorization: Bearer {{token}}
+Accept: application/json
+Content-Type: application/json
+
+{
+    "name": "Updated Mouse",
+    "price": 24.99
+}
+
+### Delete a product (soft delete)
+DELETE {{baseUrl}}/products/1
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### ================================
+### ORDERS
+### ================================
+
+### List orders (user sees own, admin sees all)
+GET {{baseUrl}}/orders
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Create an order (reduces stock)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{token}}
+Accept: application/json
+Content-Type: application/json
+
+{
+    "items": [
+        {"product_id": 1, "quantity": 2},
+        {"product_id": 2, "quantity": 1}
+    ]
+}
+
+### Create an order (insufficient stock — should fail 422)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{token}}
+Accept: application/json
+Content-Type: application/json
+
+{
+    "items": [
+        {"product_id": 1, "quantity": 9999}
+    ]
+}
+
+### Show an order (with nested items.product)
+GET {{baseUrl}}/orders/1
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Cancel an order (restores stock)
+PATCH {{baseUrl}}/orders/1/cancel
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Cancel an already-cancelled order (should fail 422)
+PATCH {{baseUrl}}/orders/1/cancel
+Authorization: Bearer {{token}}
+Accept: application/json

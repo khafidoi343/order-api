@@ -1,58 +1,124 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Order/Product API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+E-commerce API backend built with Laravel, demonstrating three core Laravel patterns:
+**Form Requests**, **Observers**, and **API Resources**.
 
-## About Laravel
-
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
-
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
-
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+## Quick Start
 
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+composer install
+cp .env.example .env
+php artisan key:generate
+php artisan migrate:fresh --seed
+php artisan serve
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+**Seeded credentials** (password: `password`):
+| Email | Role |
+|---|---|
+| `admin@example.com` | Admin |
+| `user1@example.com` | User |
+| `user2@example.com` | User |
 
-## Contributing
+**API docs:** [http://localhost:8000/docs/api](http://localhost:8000/docs/api) (Scramble)
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## Concept Mapping
 
-## Code of Conduct
+### Form Requests — Validation + Authorization
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+| Concept | File | One-line explanation |
+|---|---|---|
+| Validation rules | `app/Http/Requests/StoreProductRequest.php:13` | `name` required, `sku` unique across products, `price` numeric ≥0, `stock` integer ≥0 |
+| Partial update + unique ignore | `app/Http/Requests/UpdateProductRequest.php:15` | `sometimes` rules let fields be optional; `Rule::unique()->ignore()` skips current product ID from uniqueness check |
+| Nested array validation | `app/Http/Requests/StoreOrderRequest.php:14` | Validates `items` as array, each `items.*.product_id` exists in DB, each `items.*.quantity` ≥1 |
+| Custom validation (stock check) | `app/Http/Requests/StoreOrderRequest.php:23` | `withValidator()` closure iterates items and checks requested quantity ≤ available stock per product |
+| Authorization guard | `app/Services/OrderService.php:69` | `authorizeAccess()` throws 403 for non-owners, skips for admins — called from controller via service |
 
-## Security Vulnerabilities
+### Observers — Model Lifecycle Side Effects
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+| Concept | File | One-line explanation |
+|---|---|---|
+| Stock change logging | `app/Observers/ProductObserver.php:10` | `updating` event: if `stock` is dirty, logs old→new value with product id, SKU, and counts |
+| Auto-deactivate on zero stock | `app/Observers/ProductObserver.php:26` | `updated` event: if stock hits 0, sets `is_active = false` via `updateQuietly()` (no recursive observer) |
+| Cancel restores stock | `app/Observers/OrderObserver.php:17` | `updated` event: when status changes to `cancelled`, increments each product's stock by item quantity |
+| Observer registration | `app/Providers/AppServiceProvider.php:17` | `Product::observe(ProductObserver::class)` and `Order::observe(OrderObserver::class)` in `boot()` |
+| Total calc boundary decision | `app/Observers/OrderObserver.php:8` | Docblock explains total is computed in OrderService, not Observer — items don't exist yet when `creating` fires |
 
-## License
+### API Resources — Consistent Response Shape
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+| Concept | File | One-line explanation |
+|---|---|---|
+| Product response shape | `app/Http/Resources/ProductResource.php:12` | Exposes `id, name, sku, price, stock, is_active, created_at` — hides soft-delete internals |
+| Order with nested items | `app/Http/Resources/OrderResource.php:12` | Exposes `id, status, total, created_at` with `items` as `OrderItemResource::collection($this->whenLoaded('items'))` |
+| Item with computed subtotal | `app/Http/Resources/OrderItemResource.php:12` | Nested product via `ProductResource::whenLoaded()`, plus `quantity`, `unit_price`, and computed `subtotal()` |
+| Pagination meta | `app/Http/Controllers/ProductController.php:24` | `ProductResource::collection($paginator)` auto-includes `links` and `meta` in collection responses |
+
+### Service Layer — Business Logic Separation
+
+| Concept | File | One-line explanation |
+|---|---|---|
+| Order creation | `app/Services/OrderService.php:21` | Creates order + items, deducts stock per product, computes total — one transaction, no observer double-save |
+| Order cancellation | `app/Services/OrderService.php:52` | Authorizes user, validates pending status, sets cancelled — stock restore handled by OrderObserver |
+| Ownership guard | `app/Services/OrderService.php:69` | `authorizeAccess()` — admin bypass, non-owners get 403; reused by show/cancel controller actions |
+
+### Auth (Sanctum Token)
+
+| Concept | File | One-line explanation |
+|---|---|---|
+| Token auth trait | `app/Models/User.php:12` | `HasApiTokens` trait enables `$user->createToken()` for Bearer token authentication |
+| Register/Login/Logout | `app/Http/Controllers/AuthController.php` | Returns plain-text token; logout deletes current access token |
+| Auth middleware | `routes/api.php:10` | All product/order routes wrapped in `Route::middleware('auth:sanctum')` |
+
+## API Endpoints
+
+| Method | Endpoint | Auth | Notes |
+|---|---|---|---|
+| POST | `/api/register` | No | Returns user + token |
+| POST | `/api/login` | No | Returns user + token |
+| POST | `/api/logout` | Bearer | Revokes current token |
+| GET | `/api/products` | Bearer | Paginated, filterable `?is_active=1\|0` |
+| POST | `/api/products` | Bearer | `StoreProductRequest` |
+| GET | `/api/products/{id}` | Bearer | ProductResource |
+| PUT | `/api/products/{id}` | Bearer | `UpdateProductRequest` (partial) |
+| DELETE | `/api/products/{id}` | Bearer | Soft delete |
+| GET | `/api/orders` | Bearer | User sees own, admin sees all |
+| POST | `/api/orders` | Bearer | `StoreOrderRequest` — accepts `{items: [{product_id, quantity}]}` |
+| GET | `/api/orders/{id}` | Bearer | Eager-loads items.product |
+| PATCH | `/api/orders/{id}/cancel` | Bearer | Pending only, restores stock via Observer |
+
+## Architecture
+
+```
+Request → FormRequest (validate + authorize)
+        → Controller (thin, delegates)
+        → Service (business logic, transactions)
+        → Model (Eloquent)
+        → Observer (side effects: logs, stock restore, auto-deactivate)
+        → API Resource (consistent JSON shape)
+```
+
+## Domain Model
+
+```
+User ──hasMany──> Order ──hasMany──> OrderItem ──belongsTo──> Product
+```
+
+## Testing
+
+```bash
+php artisan test
+```
+
+**36 tests, 124 assertions** across 5 files:
+
+| File | Tests |
+|---|---|
+| `tests/Unit/OrderItemTest.php` | 3 — `subtotal()` computation |
+| `tests/Unit/OrderServiceTest.php` | 9 — create/cancel/authorize logic |
+| `tests/Unit/ProductObserverTest.php` | 5 — stock logging + auto-deactivate |
+| `tests/Feature/ProductTest.php` | 9 — CRUD, validation (422), resource shapes |
+| `tests/Feature/OrderTest.php` | 10 — stock reduce/restore, auth, eager-load shapes |
+
+## Manual Testing
+
+Use the `api-tests.http` file with VS Code REST Client or IntelliJ HTTP Client.
