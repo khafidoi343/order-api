@@ -32,6 +32,7 @@ php artisan serve
 | Partial update + unique ignore | `app/Http/Requests/UpdateProductRequest.php:15` | `sometimes` rules let fields be optional; `Rule::unique()->ignore()` skips current product ID from uniqueness check |
 | Nested array validation | `app/Http/Requests/StoreOrderRequest.php:14` | Validates `items` as array, each `items.*.product_id` exists in DB, each `items.*.quantity` ≥1 |
 | Custom validation (stock check) | `app/Http/Requests/StoreOrderRequest.php:23` | `withValidator()` closure iterates items and checks requested quantity ≤ available stock per product |
+| Image upload validation | `app/Http/Requests/UpdateProductImageRequest.php:17` | Validates `image` as required, must be an image file, allowed mimes: jpeg/png/jpg/gif/webp, max 2MB |
 | Authorization guard | `app/Services/OrderService.php:69` | `authorizeAccess()` throws 403 for non-owners, skips for admins — called from controller via service |
 
 ### Observers — Model Lifecycle Side Effects
@@ -48,7 +49,7 @@ php artisan serve
 
 | Concept | File | One-line explanation |
 |---|---|---|
-| Product response shape | `app/Http/Resources/ProductResource.php:12` | Exposes `id, name, sku, price, stock, is_active, created_at` — hides soft-delete internals |
+| Product response shape | `app/Http/Resources/ProductResource.php:12` | Exposes `id, name, sku, price, stock, is_active, image, created_at` — `image` resolves to full URL via `Storage::disk('public')->url()`, hides soft-delete internals |
 | Order with nested items | `app/Http/Resources/OrderResource.php:12` | Exposes `id, status, total, created_at` with `items` as `OrderItemResource::collection($this->whenLoaded('items'))` |
 | Item with computed subtotal | `app/Http/Resources/OrderItemResource.php:12` | Nested product via `ProductResource::whenLoaded()`, plus `quantity`, `unit_price`, and computed `subtotal()` |
 | Pagination meta | `app/Http/Controllers/ProductController.php:24` | `ProductResource::collection($paginator)` auto-includes `links` and `meta` in collection responses |
@@ -79,6 +80,7 @@ php artisan serve
 | GET | `/api/products` | Bearer | Paginated, filterable `?is_active=1\|0` |
 | POST | `/api/products` | Bearer | `StoreProductRequest` |
 | GET | `/api/products/{id}` | Bearer | ProductResource |
+| PATCH | `/api/products/{id}/image` | Bearer | `UpdateProductImageRequest` — upload product image (multipart) |
 | PUT | `/api/products/{id}` | Bearer | `UpdateProductRequest` (partial) |
 | DELETE | `/api/products/{id}` | Bearer | Soft delete |
 | GET | `/api/orders` | Bearer | User sees own, admin sees all |
@@ -101,7 +103,21 @@ Request → FormRequest (validate + authorize)
 
 ```
 User ──hasMany──> Order ──hasMany──> OrderItem ──belongsTo──> Product
+
+Product: name, sku, price, stock, is_active, image (nullable path)
+OrderItem: quantity, unit_price (snapshot)
 ```
+
+## Image Upload
+
+Products support an optional image via `PATCH /api/products/{product}/image`. Uploaded files are stored on the `public` disk (`storage/app/public/products/`) and served via the symlinked `public/storage` directory. The `image` column stores a relative path, which `ProductResource` resolves to a full URL. Re-uploading replaces the old file (old file is deleted before the new one is stored).
+
+| Component | File | Role |
+|---|---|---|
+| Migration | `database/migrations/..._add_image_to_products_table.php` | Adds nullable `image` VARCHAR column to `products` |
+| FormRequest | `app/Http/Requests/UpdateProductImageRequest.php` | Validates required image, allowed mimes, max 2MB |
+| Controller | `app/Http/Controllers/ProductController.php:58` | Deletes old image, stores new, updates DB |
+| Resource | `app/Http/Resources/ProductResource.php:20` | Converts path to full URL via `Storage::disk('public')->url()` |
 
 ## Testing
 
